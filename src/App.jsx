@@ -1,67 +1,95 @@
 // =============================================================
-// App.jsx — Dashboard sahifasi: yon menyu, KPI'lar, grafiklar, jadval
+// App.jsx — yon menyu, yuqori panel va bo'limlar orasida navigatsiya.
+// URL hash (#/contacts) ishlatiladi: sahifani yangilash yoki havolani ulashish
+// mumkin, GitHub Pages kabi statik hostingda ham to'g'ri ishlaydi.
 // =============================================================
-import { useState } from 'react';
-import { api } from './api.js';
-import { useData } from './hooks/useData.js';
-import KpiCard from './components/KpiCard.jsx';
-import ContactsTable from './components/ContactsTable.jsx';
-import { RevenueChart, FunnelChart, SourcesChart } from './components/Charts.jsx';
+import { useEffect, useState } from 'react';
+import { StoreProvider, useStore } from './store/StoreContext.jsx';
+import { selectKpis } from './store/reducer.js';
+import { uzDate } from './utils/format.js';
+import DashboardPage from './pages/DashboardPage.jsx';
+import ContactsPage from './pages/ContactsPage.jsx';
+import DealsPage from './pages/DealsPage.jsx';
+import TasksPage from './pages/TasksPage.jsx';
+import SettingsPage from './pages/SettingsPage.jsx';
 
-const MENU = ['📊 Dashboard', '👥 Mijozlar', '💼 Bitimlar', '✅ Vazifalar', '⚙️ Sozlamalar'];
+const ROUTES = {
+  dashboard: { icon: '📊', label: 'Dashboard', title: 'Bugungi ko\'rsatkichlar' },
+  contacts: { icon: '👥', label: 'Mijozlar', title: 'Mijozlar bazasi' },
+  deals: { icon: '💼', label: 'Bitimlar', title: 'Savdo voronkasi' },
+  tasks: { icon: '✅', label: 'Vazifalar', title: 'Vazifalar' },
+  settings: { icon: '⚙️', label: 'Sozlamalar', title: 'Sozlamalar' },
+};
 
-export default function App() {
-  const [active, setActive] = useState(0);
-  const [dark, setDark] = useState(false);
+/** URL hash'ni kuzatuvchi kichik hook: '#/deals' -> 'deals' */
+function useHashRoute() {
+  const read = () => {
+    const r = window.location.hash.replace('#/', '');
+    return ROUTES[r] ? r : 'dashboard';
+  };
+  const [route, setRoute] = useState(read);
+  useEffect(() => {
+    const onChange = () => setRoute(read());
+    window.addEventListener('hashchange', onChange);
+    return () => window.removeEventListener('hashchange', onChange);
+  }, []);
+  return route;
+}
 
-  const { data: contacts } = useData(api.contacts);
-  const { data: revenue } = useData(api.revenue);
-  const { data: funnel } = useData(api.funnel);
-  const { data: sources } = useData(api.sources);
+function Shell() {
+  const { state } = useStore();
+  const route = useHashRoute();
+  const [newLead, setNewLead] = useState(false);
+  const openTasks = selectKpis(state).openTasks;
 
-  // KPI'larni ma'lumotlardan hisoblaymiz
-  const yearRevenue = revenue.reduce((s, m) => s + m.revenue, 0);
-  const customers = contacts.filter((c) => c.status === 'customer').length;
-  const conversion = funnel.length ? Math.round((funnel.at(-1).count / funnel[0].count) * 100) : 0;
+  // Tungi rejim klassi butun sahifaga qo'yiladi (body foni ham o'zgaradi)
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', state.settings.dark);
+  }, [state.settings.dark]);
+
+  function openNewLead() {
+    window.location.hash = '#/contacts';
+    setNewLead(true);
+  }
 
   return (
-    <div className={`layout ${dark ? 'dark' : ''}`}>
+    <div className="layout">
       <aside className="sidebar">
         <div className="logo">⚡ SmartCRM</div>
         <nav>
-          {MENU.map((m, i) => (
-            <button key={m} className={i === active ? 'active' : ''} onClick={() => setActive(i)}>{m}</button>
+          {Object.entries(ROUTES).map(([key, r]) => (
+            <a key={key} href={`#/${key}`} className={route === key ? 'active' : ''} aria-current={route === key ? 'page' : undefined}>
+              <span aria-hidden>{r.icon}</span> {r.label}
+              {key === 'tasks' && openTasks > 0 && <span className="pill">{openTasks}</span>}
+            </a>
           ))}
         </nav>
-        <button className="theme" onClick={() => setDark((d) => !d)}>{dark ? '☀️ Yorug\' rejim' : '🌙 Tungi rejim'}</button>
+        <div className="sidebar-foot">Demo · ma'lumotlar brauzerda saqlanadi</div>
       </aside>
 
       <main>
         <header className="topbar">
           <div>
-            <h1>Xush kelibsiz, Dilnoza 👋</h1>
-            <p>Bugungi savdo ko'rsatkichlaringiz</p>
+            <h1>{route === 'dashboard' ? `Xush kelibsiz, ${state.settings.userName} 👋` : ROUTES[route].title}</h1>
+            <p>{uzDate()}</p>
           </div>
-          <button className="primary">+ Yangi lid</button>
+          <button className="primary" onClick={openNewLead}>+ Yangi lid</button>
         </header>
 
-        <section className="kpis">
-          <KpiCard icon="💰" title="Yillik daromad" value={`${yearRevenue} mln`} change={18.4} />
-          <KpiCard icon="👥" title="Faol mijozlar" value={customers} change={7.2} />
-          <KpiCard icon="🎯" title="Konversiya" value={`${conversion}%`} change={2.1} />
-          <KpiCard icon="⏱" title="O'rtacha bitim sikli" value="14 kun" change={-3.5} />
-        </section>
-
-        <section className="grid-2">
-          <RevenueChart data={revenue} />
-          <FunnelChart data={funnel} />
-        </section>
-
-        <section className="grid-2-1">
-          <ContactsTable contacts={contacts} />
-          <SourcesChart data={sources} />
-        </section>
+        {route === 'dashboard' && <DashboardPage />}
+        {route === 'contacts' && <ContactsPage openNew={newLead} onCloseNew={() => setNewLead(false)} />}
+        {route === 'deals' && <DealsPage />}
+        {route === 'tasks' && <TasksPage />}
+        {route === 'settings' && <SettingsPage />}
       </main>
     </div>
+  );
+}
+
+export default function App() {
+  return (
+    <StoreProvider>
+      <Shell />
+    </StoreProvider>
   );
 }
